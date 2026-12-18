@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 # build from the repo root (needs ./data)
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 COPY enricher/src/PulseGuard.Enricher/PulseGuard.Enricher.csproj enricher/src/PulseGuard.Enricher/
 RUN dotnet restore enricher/src/PulseGuard.Enricher/PulseGuard.Enricher.csproj
