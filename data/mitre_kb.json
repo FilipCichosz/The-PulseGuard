@@ -1,0 +1,65 @@
+{
+  "_comment": "Short, project-authored notes keyed by MITRE ATT&CK technique id. Action ids are the ONLY recommendations the triage assistant may return.",
+  "techniques": {
+    "T1046": {
+      "name": "Network Service Discovery",
+      "tactic": "Discovery",
+      "notes": "A host probing many ports/hosts, mostly receiving no response. Often an early step after initial access; can also be an authorised vulnerability scanner.",
+      "actions": ["confirm_scanner_allowlist", "isolate_host", "review_process_tree", "block_internal_east_west"]
+    },
+    "T1110": {
+      "name": "Brute Force",
+      "tactic": "Credential Access",
+      "notes": "Repeated failed authentications, frequently across many usernames (password spraying). A success after many failures suggests a compromised account.",
+      "actions": ["block_source_ip", "lock_or_reset_accounts", "enforce_mfa", "review_successful_logins"]
+    },
+    "T1078": {
+      "name": "Valid Accounts",
+      "tactic": "Initial Access",
+      "notes": "Successful login following a brute-force pattern; treat the account as compromised until proven otherwise.",
+      "actions": ["lock_or_reset_accounts", "revoke_sessions", "review_successful_logins", "block_source_ip"]
+    },
+    "T1071.001": {
+      "name": "Application Layer Protocol: Web Protocols",
+      "tactic": "Command and Control",
+      "notes": "Implant check-ins over HTTP(S) at a near-constant interval with small, similar payloads to a destination few other hosts talk to.",
+      "actions": ["block_destination", "isolate_host", "capture_memory", "hunt_same_destination"]
+    },
+    "T1071.004": {
+      "name": "Application Layer Protocol: DNS",
+      "tactic": "Command and Control",
+      "notes": "Data encoded into long, high-entropy subdomains of a single parent domain (DNS tunnelling), used for C2 or exfiltration.",
+      "actions": ["sinkhole_domain", "isolate_host", "hunt_same_destination", "capture_memory"]
+    },
+    "T1567": {
+      "name": "Exfiltration Over Web Service",
+      "tactic": "Exfiltration",
+      "notes": "Unusually large uploads to a destination the organisation has not used before.",
+      "actions": ["block_destination", "isolate_host", "identify_data_accessed", "notify_data_owner"]
+    },
+    "ANOMALY": {
+      "name": "Unclassified behavioural anomaly",
+      "tactic": "Unknown",
+      "notes": "The unsupervised model found this entity's behaviour far outside the learned baseline, but no specific analytic matched. Review the top contributing features.",
+      "actions": ["review_top_features", "review_process_tree", "hunt_same_destination", "isolate_host"]
+    }
+  },
+  "actions": {
+    "confirm_scanner_allowlist": "Check whether the host is an authorised scanner and, if so, allowlist it.",
+    "isolate_host": "Network-isolate the host via EDR while preserving it for forensics.",
+    "review_process_tree": "Review the host's process tree / EDR telemetry around the alert window.",
+    "block_internal_east_west": "Temporarily block east-west traffic from the host at the internal firewall.",
+    "block_source_ip": "Block the source IP at the perimeter / identity provider.",
+    "lock_or_reset_accounts": "Lock or force password reset for the targeted accounts.",
+    "enforce_mfa": "Confirm MFA is enforced for the targeted service.",
+    "review_successful_logins": "Review all successful logins from the source and for the targeted users.",
+    "revoke_sessions": "Revoke active sessions and tokens for the affected account.",
+    "block_destination": "Block the destination IP/domain at egress proxy and firewall.",
+    "capture_memory": "Capture a memory image of the host before remediation.",
+    "hunt_same_destination": "Hunt for any other hosts contacting the same destination.",
+    "sinkhole_domain": "Sinkhole the parent domain at the internal resolver.",
+    "identify_data_accessed": "Identify what data the host accessed before the upload.",
+    "notify_data_owner": "Notify the data owner / privacy team per the incident process.",
+    "review_top_features": "Compare the top contributing features against the entity's normal behaviour."
+  }
+}

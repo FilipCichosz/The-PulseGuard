@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PulseGuard · Threat Hunting Console</title>
+<style>
+  :root {
+    --bg: #0b0f14; --panel: #121821; --panel2: #18202b; --line: #243041; --text: #dbe4ee; --muted: #8696a8;
+    --accent: #4fb3ff; --crit: #ff4d6d; --high: #ff9f43; --med: #f5d547; --low: #7bd389;
+    --flow: #4fb3ff; --dns: #b48cff; --auth: #ff9f43;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 12px; padding: 14px 22px; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: .3px; }
+  header .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--low); box-shadow: 0 0 8px var(--low); }
+  header .sub { color: var(--muted); font-size: 12.5px; margin-left: auto; }
+  main { padding: 18px 22px; display: grid; gap: 16px; grid-template-columns: 1fr 1fr; max-width: 1500px; margin: 0 auto; }
+  .kpis { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .kpi .v { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .kpi .l { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .5px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+  .card h2 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); font-weight: 600; }
+  .wide { grid-column: 1 / -1; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: var(--panel2); }
+  .mono { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 12.5px; }
+  .chip { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; text-transform: uppercase; }
+  .critical { background: color-mix(in srgb, var(--crit) 22%, transparent); color: var(--crit); }
+  .high { background: color-mix(in srgb, var(--high) 22%, transparent); color: var(--high); }
+  .medium { background: color-mix(in srgb, var(--med) 20%, transparent); color: var(--med); }
+  .low { background: color-mix(in srgb, var(--low) 20%, transparent); color: var(--low); }
+  .tp { color: var(--low); } .fp { color: var(--muted); }
+  .muted { color: var(--muted); }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  svg text { fill: var(--muted); font-size: 11px; }
+  .bar-row { display: grid; grid-template-columns: 170px 1fr 40px; gap: 8px; align-items: center; margin: 5px 0; font-size: 12.5px; }
+  .bar { height: 8px; border-radius: 4px; background: var(--accent); }
+  #drawer { position: fixed; top: 0; right: 0; height: 100%; width: min(560px, 100%); background: var(--panel); border-left: 1px solid var(--line);
+            transform: translateX(100%); transition: transform .2s ease; overflow-y: auto; padding: 20px 22px; box-shadow: -10px 0 30px #0008; }
+  #drawer.open { transform: none; }
+  #drawer h3 { margin: 4px 0 6px; font-size: 17px; }
+  #drawer pre { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; white-space: pre-wrap; word-break: break-all; }
+  button { background: var(--accent); color: #041422; border: 0; border-radius: 7px; padding: 7px 13px; font-weight: 650; cursor: pointer; }
+  button.ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+  .feat { display: grid; grid-template-columns: 170px 1fr 70px; gap: 8px; align-items: center; font-size: 12.5px; margin: 4px 0; }
+  .feat .track { background: var(--bg); border-radius: 4px; height: 8px; }
+  .feat .fill { background: var(--high); height: 8px; border-radius: 4px; }
+  .empty { color: var(--muted); padding: 18px 0; text-align: center; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } .kpis { grid-template-columns: repeat(3, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="live-dot"></span>
+  <h1>PulseGuard</h1>
+  <span class="muted">AI-assisted network threat hunting</span>
+  <span class="sub" id="updated">connecting…</span>
+</header>
+
+<main>
+  <section class="kpis">
+    <div class="kpi"><div class="v" id="k-eps">–</div><div class="l">Events / sec</div></div>
+    <div class="kpi"><div class="v" id="k-events">–</div><div class="l">Events (5 min)</div></div>
+    <div class="kpi"><div class="v" id="k-entities">–</div><div class="l">Active entities</div></div>
+    <div class="kpi"><div class="v" id="k-lag">–</div><div class="l">p95 enrich lag</div></div>
+    <div class="kpi"><div class="v" id="k-alerts">–</div><div class="l">Alerts (1 h)</div></div>
+    <div class="kpi"><div class="v" id="k-caught">–</div><div class="l">Attacks caught (30 min)</div></div>
+  </section>
+
+  <section class="card">
+    <h2>Telemetry volume (events / minute)</h2>
+    <div class="legend"><span><i style="background:var(--flow)"></i>flow</span><span><i style="background:var(--dns)"></i>dns</span><span><i style="background:var(--auth)"></i>auth</span></div>
+    <svg id="chart" width="100%" height="170" role="img" aria-label="Events per minute by type"></svg>
+  </section>
+
+  <section class="card">
+    <h2>Alerts by MITRE ATT&amp;CK technique (1 h)</h2>
+    <div id="techniques"><div class="empty">No alerts yet</div></div>
+  </section>
+
+  <section class="card wide">
+    <h2>Alert queue</h2>
+    <table>
+      <thead><tr><th>Time</th><th>Severity</th><th>Technique</th><th>Entity</th><th>Summary</th><th title="Simulator ground truth, for evaluation">Truth</th></tr></thead>
+      <tbody id="alerts"><tr><td colspan="6" class="empty">Waiting for the first detection cycle…</td></tr></tbody>
+    </table>
+  </section>
+
+  <section class="card wide">
+    <h2>Injected attacks vs. detections (simulator ground truth, 30 min)</h2>
+    <table>
+      <thead><tr><th>Started</th><th>Scenario</th><th>Entity</th><th>Events</th><th>Detected</th><th>Techniques</th><th>Time to detect</th></tr></thead>
+      <tbody id="score"><tr><td colspan="7" class="empty">No attacks injected yet</td></tr></tbody>
+    </table>
+  </section>
+</main>
+
+<aside id="drawer" aria-live="polite"></aside>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const t = (s) => new Date(s * 1000).toLocaleTimeString();
+const fmt = (n) => Number(n ?? 0).toLocaleString();
+
+async function j(url, opts) {
+  const r = await fetch(url, opts);
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  return r.json();
+}
+
+function drawChart(rows) {
+  const svg = $("chart"), W = svg.clientWidth || 600, H = 170, pad = 28;
+  const mins = [...new Set(rows.map(r => r.minute))].sort();
+  const by = {}; rows.forEach(r => { (by[r.minute] ??= {})[r.event_type] = r.events; });
+  const totals = mins.map(m => Object.values(by[m]).reduce((a, b) => a + b, 0));
+  const max = Math.max(1, ...totals);
+  const bw = mins.length ? (W - pad - 6) / mins.length : 0;
+  let out = `<line x1="${pad}" y1="${H - 18}" x2="${W}" y2="${H - 18}" stroke="var(--line)"/>`;
+  out += `<text x="0" y="12">${fmt(max)}</text><text x="0" y="${H - 20}">0</text>`;
+  mins.forEach((m, i) => {
+    let y = H - 18;
+    for (const [type, color] of [["flow", "var(--flow)"], ["dns", "var(--dns)"], ["auth", "var(--auth)"]]) {
+      const v = by[m][type] || 0, h = (v / max) * (H - 36);
+      y -= h;
+      out += `<rect x="${pad + i * bw + 2}" y="${y}" width="${Math.max(bw - 4, 1)}" height="${h}" fill="${color}" rx="2"><title>${t(m)} ${type}: ${fmt(v)}</title></rect>`;
+    }
+    if (i % 3 === 0) out += `<text x="${pad + i * bw + 2}" y="${H - 4}">${new Date(m * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"})}</text>`;
+  });
+  svg.innerHTML = out;
+}
+
+function truthCell(a) {
+  if (!a.ground_truth || !a.ground_truth.length) return `<span class="fp" title="No attack events from this entity in the window">benign (FP)</span>`;
+  return `<span class="tp">✔ ${esc(a.ground_truth.join(", "))}</span>`;
+}
+
+async function refresh() {
+  try {
+    const [s, alerts, sb] = await Promise.all([j("/api/stats"), j("/api/alerts?limit=40"), j("/api/scoreboard")]);
+    $("k-eps").textContent = fmt(s.eps);
+    $("k-events").textContent = fmt(s.events_5m);
+    $("k-entities").textContent = fmt(s.entities_5m);
+    $("k-lag").textContent = s.p95_enrich_lag_ms == null ? "–" : `${fmt(Math.round(s.p95_enrich_lag_ms))} ms`;
+    $("k-alerts").textContent = fmt(s.alerts_by_technique.reduce((a, b) => a + b.n, 0));
+    $("k-caught").textContent = `${sb.detected}/${sb.total}`;
+    drawChart(s.per_minute);
+
+    const maxT = Math.max(1, ...s.alerts_by_technique.map(x => x.n));
+    $("techniques").innerHTML = s.alerts_by_technique.length ? s.alerts_by_technique.map(x =>
+      `<div class="bar-row"><span><b class="mono">${esc(x.technique_id)}</b> <span class="muted">${esc(x.name)}</span></span>
+       <div class="bar" style="width:${(x.n / maxT) * 100}%"></div><span class="mono">${x.n}</span></div>`).join("")
+      : `<div class="empty">No alerts yet</div>`;
+
+    $("alerts").innerHTML = alerts.length ? alerts.map(a => `
+      <tr data-id="${esc(a.alert_id)}">
+        <td class="mono">${t(a.created_at)}</td>
+        <td><span class="chip ${esc(a.severity)}">${esc(a.severity)}</span></td>
+        <td><b class="mono">${esc(a.technique_id)}</b><br><span class="muted">${esc(a.technique_name)}</span></td>
+        <td class="mono">${esc(a.entity)}${a.ti_match ? ' <span class="chip high" title="Threat-intel match">TI</span>' : ""}</td>
+        <td>${esc(a.summary)}</td>
+        <td>${truthCell(a)}</td>
+      </tr>`).join("") : `<tr><td colspan="6" class="empty">No alerts yet – the generator injects its first attack ~20 s after start.</td></tr>`;
+
+    $("score").innerHTML = sb.attacks.length ? sb.attacks.map(a => `
+      <tr><td class="mono">${t(a.start)}</td><td>${esc(a.scenario)}</td><td class="mono">${esc(a.entity)}</td>
+      <td class="mono">${fmt(a.events)}</td>
+      <td>${a.detected ? '<span class="tp">✔ detected</span>' : '<span class="muted">not yet</span>'}</td>
+      <td class="mono">${esc(a.techniques.join(", "))}</td>
+      <td class="mono">${a.time_to_detect_s == null ? "–" : Math.max(0, a.time_to_detect_s) + " s"}</td></tr>`).join("")
+      : `<tr><td colspan="7" class="empty">No attacks injected yet</td></tr>`;
+
+    $("updated").textContent = `updated ${new Date().toLocaleTimeString()}`;
+    $("live-dot").style.background = "var(--low)";
+  } catch (e) {
+    $("updated").textContent = `error: ${e.message}`;
+    $("live-dot").style.background = "var(--crit)";
+  }
+}
+
+async function openAlert(id) {
+  const d = $("drawer");
+  d.classList.add("open");
+  d.innerHTML = `<p class="muted">Loading…</p>`;
+  const a = await j(`/api/alerts/${encodeURIComponent(id)}`);
+  const maxZ = Math.max(1, ...a.top_features.map(f => Math.abs(f.z)));
+  d.innerHTML = `
+    <button class="ghost" onclick="document.getElementById('drawer').classList.remove('open')">Close</button>
+    <p class="muted" style="margin-top:16px">${esc(a.tactic)} · detector <span class="mono">${esc(a.detector)}</span></p>
+    <h3><span class="chip ${esc(a.severity)}">${esc(a.severity)}</span> ${esc(a.technique_id)} · ${esc(a.technique_name)}</h3>
+    <p>${esc(a.summary)}</p>
+    <p class="muted mono">entity ${esc(a.entity)} · window ${t(a.window_start)}–${t(a.window_end)} · anomaly score ${Number(a.anomaly_score).toFixed(2)} (1.0 = threshold)</p>
+    <h2 style="font-size:12px;color:var(--muted);text-transform:uppercase;margin-top:18px">Why: top deviations from baseline</h2>
+    ${a.top_features.map(f => `<div class="feat"><span class="mono">${esc(f.feature)}</span>
+      <div class="track"><div class="fill" style="width:${Math.min(100, Math.abs(f.z) / maxZ * 100)}%"></div></div>
+      <span class="mono" title="value (baseline p99 ${f.baseline_p99})">${fmt(f.value)}</span></div>`).join("")}
+    <h2 style="font-size:12px;color:var(--muted);text-transform:uppercase;margin-top:18px">Evidence</h2>
+    <pre class="mono">${esc(JSON.stringify(a.evidence, null, 2))}</pre>
+    <p class="muted">Other recent alerts for this entity: ${a.history.length}</p>
+    <button id="triage-btn">Run AI triage</button>
+    <div id="triage-out" style="margin-top:12px"></div>`;
+  $("triage-btn").onclick = async () => {
+    $("triage-out").innerHTML = `<p class="muted">Thinking… (local LLM if configured, template otherwise)</p>`;
+    try {
+      const r = await j(`/api/alerts/${encodeURIComponent(id)}/triage`, {method: "POST"});
+      $("triage-out").innerHTML = `
+        <p><b>Verdict:</b> <span class="mono">${esc(r.verdict)}</span> <span class="muted">(${esc(r.engine)})</span></p>
+        <p>${esc(r.summary)}</p>
+        <ol>${r.actions.map(x => `<li><span class="mono">${esc(x)}</span> – ${esc((r.action_text || {})[x] || "")}</li>`).join("")}</ol>
+        ${r.guardrail_note ? `<p class="muted">Guardrail: ${esc(r.guardrail_note)}</p>` : ""}
+        ${r.llm_error ? `<p class="muted">LLM output rejected by guardrails, fell back to template: ${esc(r.llm_error)}</p>` : ""}`;
+    } catch (e) { $("triage-out").textContent = e.message; }
+  };
+}
+
+$("alerts").addEventListener("click", (e) => {
+  const tr = e.target.closest("tr[data-id]");
+  if (tr) openAlert(tr.dataset.id);
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("drawer").classList.remove("open"); });
+refresh();
+setInterval(refresh, 4000);
+</script>
+</body>
+</html>

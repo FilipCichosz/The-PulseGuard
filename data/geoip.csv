@@ -1,0 +1,13 @@
+cidr,country,asn,as_org
+10.0.0.0/8,ZZ,0,Internal
+100.64.0.0/10,XE,64501,Example Residential ISP
+198.18.0.0/20,XA,64510,Example CDN
+198.18.16.0/20,XA,64511,Example Cloud
+198.18.32.0/20,XB,64512,Example SaaS
+198.18.48.0/20,XB,64513,Example Video
+198.18.64.0/18,XC,64514,Example Hosting
+198.18.128.0/17,XD,64515,Example Transit
+198.19.0.0/16,XE,64516,Example Broadband
+192.0.2.0/24,XF,64666,Example Bulletproof Hosting
+203.0.113.0/24,XF,64667,Example Budget VPS
+198.51.100.0/24,XC,64668,Example File Share

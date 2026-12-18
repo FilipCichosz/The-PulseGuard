@@ -1,0 +1,126 @@
+# PulseGuard local stack:  cp .env.example .env  &&  docker compose up --build
+# Optional:  --profile tools (Redpanda Console)   --profile llm (Ollama for AI triage)
+name: pulseguard
+
+x-hardened: &hardened
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  redpanda:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.2.7
+    command:
+      - redpanda start --mode dev-container --smp 1 --memory 1G --overprovisioned
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092
+      - --rpc-addr 0.0.0.0:33145 --advertise-rpc-addr redpanda:33145
+    ports: ["127.0.0.1:19092:19092"]
+    volumes: [redpanda:/var/lib/redpanda/data]
+    read_only: true
+    tmpfs: ["/etc/redpanda:uid=101,gid=101,mode=0755", /tmp]   # rpk writes the generated node config here
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true'"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  topics:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.2.7
+    depends_on: { redpanda: { condition: service_healthy } }
+    entrypoint: ["/bin/bash", "-c"]
+    command:
+      - |
+        rpk -X brokers=redpanda:9092 topic create raw-events enriched-events -p 6 -c retention.ms=3600000 || true
+        rpk -X brokers=redpanda:9092 topic create raw-events-dlq alerts -p 1 -c retention.ms=86400000 || true
+        rpk -X brokers=redpanda:9092 topic list
+    restart: "no"
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8
+    environment:
+      CLICKHOUSE_DB: pulseguard
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-pulseguard}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Set CLICKHOUSE_PASSWORD in .env (cp .env.example .env)}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    ports: ["127.0.0.1:8123:8123"]
+    user: "101:101"
+    read_only: true
+    tmpfs: [/tmp, "/var/log/clickhouse-server:uid=101,gid=101", "/etc/clickhouse-server/users.d:uid=101,gid=101"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./clickhouse/init:/docker-entrypoint-initdb.d:ro
+      - clickhouse:/var/lib/clickhouse
+    ulimits: { nofile: { soft: 262144, hard: 262144 } }
+    depends_on: { topics: { condition: service_completed_successfully } }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8123/ping | grep -q Ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  enricher:
+    <<: *hardened
+    build: { context: ., dockerfile: enricher/Dockerfile }
+    image: pulseguard/enricher:local
+    environment:
+      KAFKA_BOOTSTRAP: redpanda:9092
+    ports: ["127.0.0.1:8090:8080"]
+    depends_on: { topics: { condition: service_completed_successfully } }
+
+  detector:
+    <<: *hardened
+    build: { context: ., dockerfile: python/Dockerfile, target: detector }
+    image: pulseguard/detector:local
+    environment: &ch-env
+      KAFKA_BOOTSTRAP: redpanda:9092
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-pulseguard}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      DETECT_INTERVAL_SECONDS: ${DETECT_INTERVAL_SECONDS:-20}
+    depends_on: { clickhouse: { condition: service_healthy } }
+
+  api:
+    <<: *hardened
+    build: { context: ., dockerfile: python/Dockerfile, target: api }
+    image: pulseguard/api:local
+    environment:
+      <<: *ch-env
+      OLLAMA_URL: ${OLLAMA_URL:-}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2:3b}
+    ports: ["127.0.0.1:8000:8000"]
+    depends_on: { clickhouse: { condition: service_healthy } }
+
+  generator:
+    <<: *hardened
+    build: { context: ., dockerfile: python/Dockerfile, target: generator }
+    image: pulseguard/generator:local
+    command: ["live", "--warmup", "20", "--every", "${ATTACK_EVERY_SECONDS:-75}"]
+    environment:
+      KAFKA_BOOTSTRAP: redpanda:9092
+    depends_on:
+      topics: { condition: service_completed_successfully }
+      clickhouse: { condition: service_healthy }
+
+  console:
+    profiles: [tools]
+    image: docker.redpanda.com/redpandadata/console:v2.7.2
+    environment: { KAFKA_BROKERS: redpanda:9092 }
+    ports: ["127.0.0.1:8088:8080"]
+    depends_on: { redpanda: { condition: service_healthy } }
+
+  ollama:
+    profiles: [llm]
+    image: ollama/ollama:0.5.4
+    volumes: [ollama:/root/.ollama]
+    ports: ["127.0.0.1:11434:11434"]
+
+volumes:
+  redpanda:
+  clickhouse:
+  ollama:

@@ -1,0 +1,90 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: python } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip, cache-dependency-path: python/requirements.txt }
+      - run: pip install -r requirements.txt pytest==9.2.0 bandit==1.9.4 pip-audit==2.10.1
+      - name: Unit + detection tests
+        run: python -m pytest -q
+      - name: Bandit (SAST)
+        run: bandit -c pyproject.toml -r pulseguard -ll
+      - name: pip-audit (known-vulnerable dependencies)
+        run: pip-audit -r requirements.txt
+      - name: Offline evaluation report
+        run: python -m pulseguard.eval --out ../docs/evaluation.md
+      - uses: actions/upload-artifact@v4
+        with: { name: evaluation, path: docs/evaluation.md }
+
+  dotnet:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: enricher } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "10.0.x" }
+      - run: dotnet test --configuration Release
+      - name: Vulnerable NuGet packages
+        run: dotnet list package --vulnerable --include-transitive 2>&1 | tee vuln.txt && ! grep -q "has the following vulnerable packages" vuln.txt
+
+  manifests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: k8s schema copy is in sync with compose schema
+        run: diff clickhouse/init/01_schema.sql deploy/k8s/clickhouse-schema.sql
+      - name: Render kustomization
+        run: kubectl kustomize deploy/k8s > rendered.yaml
+      - name: Trivy config scan (Dockerfiles, compose, k8s)
+        uses: aquasecurity/trivy-action@0.28.0
+        with: { scan-type: config, scan-ref: ., severity: "HIGH,CRITICAL", exit-code: "1" }
+
+  secrets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: gitleaks/gitleaks-action@v2
+        env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+
+  images:
+    runs-on: ubuntu-24.04
+    needs: [python, dotnet]
+    strategy:
+      matrix:
+        include:
+          - { name: enricher, file: enricher/Dockerfile, target: "" }
+          - { name: detector, file: python/Dockerfile, target: detector }
+          - { name: api, file: python/Dockerfile, target: api }
+          - { name: generator, file: python/Dockerfile, target: generator }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.file }}
+          target: ${{ matrix.target }}
+          tags: pulseguard/${{ matrix.name }}:ci
+          load: true
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+      - name: Trivy image scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: pulseguard/${{ matrix.name }}:ci
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "1"

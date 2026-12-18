@@ -1,0 +1,28 @@
+# kubectl apply -k deploy/k8s   (after creating the secret, see README "Kubernetes")
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: pulseguard
+labels:
+  - pairs: { app.kubernetes.io/part-of: pulseguard }
+resources:
+  - namespace.yaml
+  - redpanda.yaml
+  - clickhouse.yaml
+  - enricher.yaml
+  - detector.yaml
+  - api.yaml
+  - generator.yaml
+  - networkpolicy.yaml
+configMapGenerator:
+  - name: clickhouse-init
+    files: [01_schema.sql=clickhouse-schema.sql]   # kept identical to clickhouse/init by CI
+  - name: pulseguard-config
+    literals:
+      - KAFKA_BOOTSTRAP=redpanda:9092
+      - CLICKHOUSE_HOST=clickhouse
+      - DETECT_INTERVAL_SECONDS=20
+images:
+  - { name: pulseguard/enricher, newTag: local }
+  - { name: pulseguard/detector, newTag: local }
+  - { name: pulseguard/api, newTag: local }
+  - { name: pulseguard/generator, newTag: local }

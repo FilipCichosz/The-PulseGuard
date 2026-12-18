@@ -1,0 +1,49 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: enricher }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: enricher } }
+  template:
+    metadata:
+      labels: { app: enricher }
+      annotations: { prometheus.io/scrape: "true", prometheus.io/port: "8080" }
+    spec:
+      securityContext: { seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: enricher
+          image: pulseguard/enricher
+          imagePullPolicy: IfNotPresent
+          envFrom: [{ configMapRef: { name: pulseguard-config } }]
+          ports: [{ containerPort: 8080, name: http }]
+          resources:
+            requests: { cpu: 250m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          readinessProbe: { httpGet: { path: /readyz, port: http }, periodSeconds: 5 }
+          livenessProbe: { httpGet: { path: /healthz, port: http }, initialDelaySeconds: 20, periodSeconds: 15 }
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]
+---
+# Scale on CPU up to the partition count of raw-events (6): extra consumers would sit idle.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: enricher }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: enricher }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: enricher }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: enricher } }

@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: generator }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: generator } }
+  template:
+    metadata: { labels: { app: generator } }
+    spec:
+      securityContext: { seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: generator
+          image: pulseguard/generator
+          imagePullPolicy: IfNotPresent
+          args: ["live", "--warmup", "60", "--every", "75"]
+          envFrom: [{ configMapRef: { name: pulseguard-config } }]
+          resources:
+            requests: { cpu: 200m, memory: 128Mi }
+            limits: { memory: 384Mi }
+          securityContext:
+            runAsNonRoot: true
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: { drop: [ALL] }
