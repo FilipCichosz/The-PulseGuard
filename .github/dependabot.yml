@@ -1,7 +1,21 @@
 version: 2
 updates:
-  - { package-ecosystem: pip, directory: /python, schedule: { interval: weekly } }
-  - { package-ecosystem: nuget, directory: /enricher, schedule: { interval: weekly } }
-  - { package-ecosystem: docker, directory: /python, schedule: { interval: weekly } }
-  - { package-ecosystem: docker, directory: /enricher, schedule: { interval: weekly } }
-  - { package-ecosystem: github-actions, directory: /, schedule: { interval: weekly } }
+  - package-ecosystem: pip
+    directory: /python
+    schedule: { interval: weekly }
+    groups: { python-deps: { patterns: ["*"] } }
+  - package-ecosystem: nuget
+    directory: /enricher
+    schedule: { interval: weekly }
+    groups: { nuget-deps: { patterns: ["*"] } }
+  # base images: patch/minor only, major upgrades (new Python/.NET) are done by hand
+  - package-ecosystem: docker
+    directories: [/python, /enricher]
+    schedule: { interval: weekly }
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups: { actions: { patterns: ["*"] } }

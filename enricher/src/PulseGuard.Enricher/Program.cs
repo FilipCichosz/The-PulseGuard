@@ -3,6 +3,7 @@ using PulseGuard.Enricher;
 var builder = WebApplication.CreateSlimBuilder(args);
 builder.WebHost.UseUrls(Environment.GetEnvironmentVariable("HTTP_URLS") ?? "http://0.0.0.0:8080");
 builder.Logging.AddSimpleConsole(o => { o.SingleLine = true; o.TimestampFormat = "yyyy-MM-ddTHH:mm:ss "; });
+builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
 
 var opt = new EnricherOptions();
 var geo = IpRangeTable.LoadCsv(Path.Combine(opt.DataDir, "geoip.csv"));
