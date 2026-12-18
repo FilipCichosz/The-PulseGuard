@@ -1,4 +1,4 @@
-# kubectl apply -k deploy/k8s   (after creating the secret, see README "Kubernetes")
+# kubectl apply -k deploy/k8s  (create the clickhouse-auth secret first)
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: pulseguard
@@ -15,7 +15,7 @@ resources:
   - networkpolicy.yaml
 configMapGenerator:
   - name: clickhouse-init
-    files: [01_schema.sql=clickhouse-schema.sql]   # kept identical to clickhouse/init by CI
+    files: [01_schema.sql=clickhouse-schema.sql]  # copy of clickhouse/init/01_schema.sql, CI checks they match
   - name: pulseguard-config
     literals:
       - KAFKA_BOOTSTRAP=redpanda:9092

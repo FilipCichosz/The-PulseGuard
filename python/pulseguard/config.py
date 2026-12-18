@@ -1,4 +1,4 @@
-"""Runtime configuration, read from environment variables only (no secrets in code)."""
+"""Settings, read from environment variables."""
 from __future__ import annotations
 
 import os
@@ -18,7 +18,7 @@ class Settings:
     ch_host: str = field(default_factory=lambda: _env("CLICKHOUSE_HOST", "localhost"))
     ch_port: int = field(default_factory=lambda: int(_env("CLICKHOUSE_PORT", "8123")))
     ch_user: str = field(default_factory=lambda: _env("CLICKHOUSE_USER", "pulseguard"))
-    # Password must come from the environment / a secret. Empty default = fail closed on auth.
+    # no default password, has to come from .env or a k8s secret
     ch_password: str = field(default_factory=lambda: _env("CLICKHOUSE_PASSWORD", ""))
     ch_database: str = field(default_factory=lambda: _env("CLICKHOUSE_DB", "pulseguard"))
 

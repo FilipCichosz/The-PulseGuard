@@ -42,7 +42,7 @@ spec:
           volumeMounts:
             - { name: data, mountPath: /var/lib/clickhouse }
             - { name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
-            # the only paths the server/entrypoint write to besides its data volume
+            # writable dirs, root fs is read only
             - { name: users-d, mountPath: /etc/clickhouse-server/users.d }
             - { name: logs, mountPath: /var/log/clickhouse-server }
             - { name: tmp, mountPath: /tmp }

@@ -1,6 +1,6 @@
-"""Live detector: every N seconds, score the last window of events in ClickHouse and emit alerts.
+"""Live detector. Every N seconds scores the last window of events in ClickHouse.
 
-    python -m pulseguard.detect.service
+Run: python -m pulseguard.detect.service
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ class Health:
 
 
 class _Handler(BaseHTTPRequestHandler):
-    def do_GET(self):  # noqa: N802
+    def do_GET(self):
         healthy = time.time() - Health.last_ok < 4 * Health.interval + 30
         self.send_response(200 if healthy and self.path in ("/healthz", "/readyz") else 503)
         self.end_headers()
@@ -51,7 +51,7 @@ class DetectorService:
             from confluent_kafka import Producer
 
             self.producer = Producer({"bootstrap.servers": self.cfg.kafka_bootstrap, "client.id": "pulseguard-detector"})
-        except Exception as exc:  # noqa: BLE001 - alerts still land in ClickHouse
+        except Exception as exc:
             log.warning("Kafka producer unavailable, alerts go to ClickHouse only: %s", exc)
         self._load_recent()
 
@@ -66,8 +66,7 @@ class DetectorService:
         now = now or time.time()
         start = now - self.cfg.window_seconds
         t0 = time.perf_counter()
-        # Never score a partially filled window (e.g. right after start-up): the model was trained on
-        # full windows and short ones look anomalous simply because every count is small.
+        # wait for a full window, short ones look anomalous because all counts are low
         earliest = self.ch.query(
             "SELECT toUnixTimestamp64Milli(min(ts)) / 1000 FROM events WHERE ts >= fromUnixTimestamp64Milli(%(a)s)",
             parameters={"a": int((start - 120) * 1000)}).result_rows[0][0]
@@ -75,7 +74,6 @@ class DetectorService:
             log.info("warming up: window not yet full (have %.0fs of %ss)", now - (earliest or now),
                      self.cfg.window_seconds)
             return []
-        # constant column list; all values are bound parameters
         df = self.ch.query_df(
             f"SELECT {EVENT_COLUMNS_SQL} FROM events WHERE ts >= fromUnixTimestamp64Milli(%(a)s) "  # nosec B608
             "AND ts < fromUnixTimestamp64Milli(%(b)s)",
@@ -122,7 +120,7 @@ class DetectorService:
             try:
                 self.run_once()
                 Health.last_ok = time.time()
-            except Exception:  # noqa: BLE001 - keep the loop alive; health endpoint goes stale if this persists
+            except Exception:
                 log.exception("detection cycle failed")
             stop.wait(self.cfg.detect_interval_seconds)
 
@@ -132,7 +130,7 @@ def main() -> None:
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
-    server = HTTPServer(("0.0.0.0", 8081), _Handler)  # nosec B104 - container health endpoint
+    server = HTTPServer(("0.0.0.0", 8081), _Handler)  # nosec B104
     threading.Thread(target=server.serve_forever, daemon=True).start()
     DetectorService().run(stop)
 

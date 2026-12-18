@@ -17,7 +17,7 @@ public sealed class EnricherOptions
     private static string Env(string k, string d) => Environment.GetEnvironmentVariable(k) is { Length: > 0 } v ? v : d;
 }
 
-/// <summary>Thread-safe counters exposed in Prometheus text format on /metrics.</summary>
+// Counters for /metrics (Prometheus text format).
 public sealed class Metrics
 {
     public long Consumed, Enriched, Dropped, Rejected, TiHits, ProduceErrors;
@@ -63,7 +63,7 @@ public sealed class KafkaWorker(EventEnricher enricher, EnricherOptions opt, Met
             GroupId = opt.GroupId,
             AutoOffsetReset = AutoOffsetReset.Earliest,
             EnableAutoCommit = true,
-            EnableAutoOffsetStore = false, // offsets are stored only after the output is handed to the producer
+            EnableAutoOffsetStore = false, // stored by hand after produce
             PartitionAssignmentStrategy = PartitionAssignmentStrategy.CooperativeSticky,
             ClientId = $"enricher-{Environment.MachineName}",
         };

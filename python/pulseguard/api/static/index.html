@@ -61,17 +61,17 @@
   <span class="dot" id="live-dot"></span>
   <h1>PulseGuard</h1>
   <span class="muted">AI-assisted network threat hunting</span>
-  <span class="sub" id="updated">connecting…</span>
+  <span class="sub" id="updated">connecting...</span>
 </header>
 
 <main>
   <section class="kpis">
-    <div class="kpi"><div class="v" id="k-eps">–</div><div class="l">Events / sec</div></div>
-    <div class="kpi"><div class="v" id="k-events">–</div><div class="l">Events (5 min)</div></div>
-    <div class="kpi"><div class="v" id="k-entities">–</div><div class="l">Active entities</div></div>
-    <div class="kpi"><div class="v" id="k-lag">–</div><div class="l">p95 enrich lag</div></div>
-    <div class="kpi"><div class="v" id="k-alerts">–</div><div class="l">Alerts (1 h)</div></div>
-    <div class="kpi"><div class="v" id="k-caught">–</div><div class="l">Attacks caught (30 min)</div></div>
+    <div class="kpi"><div class="v" id="k-eps">-</div><div class="l">Events / sec</div></div>
+    <div class="kpi"><div class="v" id="k-events">-</div><div class="l">Events (5 min)</div></div>
+    <div class="kpi"><div class="v" id="k-entities">-</div><div class="l">Active entities</div></div>
+    <div class="kpi"><div class="v" id="k-lag">-</div><div class="l">p95 enrich lag</div></div>
+    <div class="kpi"><div class="v" id="k-alerts">-</div><div class="l">Alerts (1 h)</div></div>
+    <div class="kpi"><div class="v" id="k-caught">-</div><div class="l">Attacks caught (30 min)</div></div>
   </section>
 
   <section class="card">
@@ -89,7 +89,7 @@
     <h2>Alert queue</h2>
     <table>
       <thead><tr><th>Time</th><th>Severity</th><th>Technique</th><th>Entity</th><th>Summary</th><th title="Simulator ground truth, for evaluation">Truth</th></tr></thead>
-      <tbody id="alerts"><tr><td colspan="6" class="empty">Waiting for the first detection cycle…</td></tr></tbody>
+      <tbody id="alerts"><tr><td colspan="6" class="empty">Waiting for the first detection run...</td></tr></tbody>
     </table>
   </section>
 
@@ -148,7 +148,7 @@ async function refresh() {
     $("k-eps").textContent = fmt(s.eps);
     $("k-events").textContent = fmt(s.events_5m);
     $("k-entities").textContent = fmt(s.entities_5m);
-    $("k-lag").textContent = s.p95_enrich_lag_ms == null ? "–" : `${fmt(Math.round(s.p95_enrich_lag_ms))} ms`;
+    $("k-lag").textContent = s.p95_enrich_lag_ms == null ? "-" : `${fmt(Math.round(s.p95_enrich_lag_ms))} ms`;
     $("k-alerts").textContent = fmt(s.alerts_by_technique.reduce((a, b) => a + b.n, 0));
     $("k-caught").textContent = `${sb.detected}/${sb.total}`;
     drawChart(s.per_minute);
@@ -167,14 +167,14 @@ async function refresh() {
         <td class="mono">${esc(a.entity)}${a.ti_match ? ' <span class="chip high" title="Threat-intel match">TI</span>' : ""}</td>
         <td>${esc(a.summary)}</td>
         <td>${truthCell(a)}</td>
-      </tr>`).join("") : `<tr><td colspan="6" class="empty">No alerts yet – the generator injects its first attack ~20 s after start.</td></tr>`;
+      </tr>`).join("") : `<tr><td colspan="6" class="empty">No alerts yet. The first attack starts about 20 s after launch.</td></tr>`;
 
     $("score").innerHTML = sb.attacks.length ? sb.attacks.map(a => `
       <tr><td class="mono">${t(a.start)}</td><td>${esc(a.scenario)}</td><td class="mono">${esc(a.entity)}</td>
       <td class="mono">${fmt(a.events)}</td>
       <td>${a.detected ? '<span class="tp">✔ detected</span>' : '<span class="muted">not yet</span>'}</td>
       <td class="mono">${esc(a.techniques.join(", "))}</td>
-      <td class="mono">${a.time_to_detect_s == null ? "–" : Math.max(0, a.time_to_detect_s) + " s"}</td></tr>`).join("")
+      <td class="mono">${a.time_to_detect_s == null ? "-" : Math.max(0, a.time_to_detect_s) + " s"}</td></tr>`).join("")
       : `<tr><td colspan="7" class="empty">No attacks injected yet</td></tr>`;
 
     $("updated").textContent = `updated ${new Date().toLocaleTimeString()}`;
@@ -188,7 +188,7 @@ async function refresh() {
 async function openAlert(id) {
   const d = $("drawer");
   d.classList.add("open");
-  d.innerHTML = `<p class="muted">Loading…</p>`;
+  d.innerHTML = `<p class="muted">Loading...</p>`;
   const a = await j(`/api/alerts/${encodeURIComponent(id)}`);
   const maxZ = Math.max(1, ...a.top_features.map(f => Math.abs(f.z)));
   d.innerHTML = `
@@ -196,7 +196,7 @@ async function openAlert(id) {
     <p class="muted" style="margin-top:16px">${esc(a.tactic)} · detector <span class="mono">${esc(a.detector)}</span></p>
     <h3><span class="chip ${esc(a.severity)}">${esc(a.severity)}</span> ${esc(a.technique_id)} · ${esc(a.technique_name)}</h3>
     <p>${esc(a.summary)}</p>
-    <p class="muted mono">entity ${esc(a.entity)} · window ${t(a.window_start)}–${t(a.window_end)} · anomaly score ${Number(a.anomaly_score).toFixed(2)} (1.0 = threshold)</p>
+    <p class="muted mono">entity ${esc(a.entity)} · window ${t(a.window_start)} - ${t(a.window_end)} · anomaly score ${Number(a.anomaly_score).toFixed(2)} (1.0 = threshold)</p>
     <h2 style="font-size:12px;color:var(--muted);text-transform:uppercase;margin-top:18px">Why: top deviations from baseline</h2>
     ${a.top_features.map(f => `<div class="feat"><span class="mono">${esc(f.feature)}</span>
       <div class="track"><div class="fill" style="width:${Math.min(100, Math.abs(f.z) / maxZ * 100)}%"></div></div>
@@ -207,13 +207,13 @@ async function openAlert(id) {
     <button id="triage-btn">Run AI triage</button>
     <div id="triage-out" style="margin-top:12px"></div>`;
   $("triage-btn").onclick = async () => {
-    $("triage-out").innerHTML = `<p class="muted">Thinking… (local LLM if configured, template otherwise)</p>`;
+    $("triage-out").innerHTML = `<p class="muted">Running triage...</p>`;
     try {
       const r = await j(`/api/alerts/${encodeURIComponent(id)}/triage`, {method: "POST"});
       $("triage-out").innerHTML = `
         <p><b>Verdict:</b> <span class="mono">${esc(r.verdict)}</span> <span class="muted">(${esc(r.engine)})</span></p>
         <p>${esc(r.summary)}</p>
-        <ol>${r.actions.map(x => `<li><span class="mono">${esc(x)}</span> – ${esc((r.action_text || {})[x] || "")}</li>`).join("")}</ol>
+        <ol>${r.actions.map(x => `<li><span class="mono">${esc(x)}</span>: ${esc((r.action_text || {})[x] || "")}</li>`).join("")}</ol>
         ${r.guardrail_note ? `<p class="muted">Guardrail: ${esc(r.guardrail_note)}</p>` : ""}
         ${r.llm_error ? `<p class="muted">LLM output rejected by guardrails, fell back to template: ${esc(r.llm_error)}</p>` : ""}`;
     } catch (e) { $("triage-out").textContent = e.message; }

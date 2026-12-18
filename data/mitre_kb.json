@@ -1,5 +1,5 @@
 {
-  "_comment": "Short, project-authored notes keyed by MITRE ATT&CK technique id. Action ids are the ONLY recommendations the triage assistant may return.",
+  "_comment": "Notes per ATT&CK technique. Triage can only recommend action ids listed here.",
   "techniques": {
     "T1046": {
       "name": "Network Service Discovery",

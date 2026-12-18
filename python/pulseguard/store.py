@@ -8,7 +8,7 @@ from pulseguard.config import Settings
 
 log = logging.getLogger("pulseguard.store")
 
-# Detector-visible columns. Ground-truth `label` / `attack_id` are deliberately NOT selected.
+# no label/attack_id here, the detector must not see ground truth
 EVENT_COLUMNS_SQL = """
     toUnixTimestamp64Milli(ts) / 1000 AS ts, event_type, toString(src_ip) AS src_ip, toString(dst_ip) AS dst_ip,
     dst_port, proto, bytes_out, bytes_in, duration_ms, query, qtype, rcode, user, auth_result, auth_method
@@ -25,10 +25,10 @@ def connect(cfg: Settings, retries: int = 60):
         try:
             client = clickhouse_connect.get_client(host=cfg.ch_host, port=cfg.ch_port, username=cfg.ch_user,
                                                    password=cfg.ch_password, database=cfg.ch_database,
-                                                   autogenerate_session_id=False)  # safe for concurrent use
+                                                   autogenerate_session_id=False)  # needed for concurrent queries
             client.command("SELECT 1")
             return client
-        except Exception as exc:  # noqa: BLE001 - startup ordering in compose/k8s
+        except Exception as exc:
             log.warning("ClickHouse not ready (%s/%s): %s", attempt, retries, exc)
             time.sleep(2)
     raise RuntimeError("could not connect to ClickHouse")

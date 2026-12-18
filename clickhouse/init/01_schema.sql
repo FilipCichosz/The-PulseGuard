@@ -1,7 +1,7 @@
--- PulseGuard analytical store. Executed once by the ClickHouse container on first start.
+-- PulseGuard schema (runs on first start of the container)
 CREATE DATABASE IF NOT EXISTS pulseguard;
 
--- 1) Kafka engine table: ClickHouse itself consumes the enriched topic (no sink service to run).
+-- ClickHouse reads the enriched topic directly
 CREATE TABLE IF NOT EXISTS pulseguard.events_queue
 (
     ts            DateTime64(3, 'UTC'),
@@ -41,7 +41,7 @@ SETTINGS kafka_broker_list = 'redpanda:9092',
          kafka_max_block_size = 65536,
          kafka_skip_broken_messages = 1000;
 
--- 2) Columnar storage, partitioned by day, ordered for time-range scans, auto-expiring.
+-- events, kept for 3 days
 CREATE TABLE IF NOT EXISTS pulseguard.events
 (
     ts            DateTime64(3, 'UTC') CODEC(Delta, ZSTD(1)),
@@ -69,8 +69,8 @@ CREATE TABLE IF NOT EXISTS pulseguard.events
     ti_match      UInt8,
     ti_indicator  String,
     ti_source     LowCardinality(String),
-    label         LowCardinality(String) COMMENT 'simulator ground truth - evaluation only, never read by detectors',
-    attack_id     String COMMENT 'simulator ground truth - evaluation only, never read by detectors'
+    label         LowCardinality(String) COMMENT 'ground truth from the simulator, eval only',
+    attack_id     String COMMENT 'ground truth from the simulator, eval only'
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(ts)
@@ -80,7 +80,7 @@ TTL toDateTime(ts) + INTERVAL 3 DAY;
 CREATE MATERIALIZED VIEW IF NOT EXISTS pulseguard.events_mv TO pulseguard.events AS
 SELECT * FROM pulseguard.events_queue;
 
--- 3) Pre-aggregated per-minute rollup for dashboards (no scans of raw events).
+-- per minute counts for the dashboard
 CREATE TABLE IF NOT EXISTS pulseguard.events_per_minute
 (
     minute      DateTime('UTC'),
@@ -99,7 +99,7 @@ SELECT toStartOfMinute(ts) AS minute, event_type, count() AS events, sum(bytes_o
 FROM pulseguard.events
 GROUP BY minute, event_type;
 
--- 4) Alerts written by the detector.
+-- alerts from the detector
 CREATE TABLE IF NOT EXISTS pulseguard.alerts
 (
     alert_id        String,

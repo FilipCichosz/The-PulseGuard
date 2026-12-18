@@ -1,12 +1,5 @@
-"""Detection layer: behavioural analytics + Isolation Forest, with per-alert explanations.
-
-Three detectors are evaluated side by side (see ``pulseguard.eval``):
-
-* ``static_rules``  – the classic SIEM-threshold baseline (big counts only)
-* ``unsupervised``  – Isolation Forest + robust out-of-range score on log-scaled features
-* ``hybrid``        – PulseGuard: behavioural analytics (each mapped to MITRE ATT&CK) OR a
-                      high-confidence Isolation Forest outlier labelled "unclassified anomaly"
-"""
+"""Detection modes: static_rules (SIEM-style thresholds), unsupervised (IsolationForest +
+range score) and hybrid (behaviour rules mapped to ATT&CK, plus unsupervised as a fallback)."""
 from __future__ import annotations
 
 import hashlib
@@ -22,7 +15,7 @@ from pulseguard.features import FEATURES, FeatureSet
 
 SEVERITY = ["low", "medium", "high", "critical"]
 
-# Classic static thresholds (what a typical out-of-the-box SIEM rule pack fires on).
+# typical SIEM volume thresholds, used as the baseline in eval
 STATIC_RULES = {
     "T1046": ("distinct_dst_ports", 100),
     "T1110": ("auth_fail", 25),
@@ -79,17 +72,16 @@ class PulseGuardModel:
     def __init__(self, n_estimators: int = 200, quantile: float = 0.998, seed: int = 42):
         self.iforest = IsolationForest(n_estimators=n_estimators, random_state=seed, n_jobs=1)
         self.quantile = quantile
-        self.threshold = 0.0          # Isolation Forest score threshold
+        self.threshold = 0.0
         self.range_hi = np.zeros(len(FEATURES))
-        self.range_threshold = 1.0    # robust "beyond anything seen in training" threshold
-        self.anomaly_gate = 1.1       # hybrid: unclassified anomalies must clear the bar by 10%
+        self.range_threshold = 1.0
+        self.anomaly_gate = 1.1  # hybrid only raises ANOMALY above this
         self.median = np.zeros(len(FEATURES))
         self.scale = np.ones(len(FEATURES))
         self.p99 = np.zeros(len(FEATURES))
         self.known_dsts: frozenset[str] = frozenset()
         self.features = list(FEATURES)
 
-    # ------------------------------------------------------------- training
     def fit(self, X: pd.DataFrame, known_dsts: set[str]) -> "PulseGuardModel":
         Z = _transform(X)
         self.iforest.fit(Z)
@@ -99,8 +91,7 @@ class PulseGuardModel:
         mad = np.median(np.abs(Z - self.median), axis=0) * 1.4826
         std = Z.std(axis=0)
         self.scale = np.where(mad > 1e-6, mad, np.where(std > 1e-6, std, 0.25))
-        # Isolation Forest cannot score beyond the training range (a value 100x the training max follows
-        # the same path as the max). A robust out-of-range score covers that blind spot.
+        # IForest can't extrapolate past the training range, so also score how far a value goes past p99.9
         self.range_hi = np.quantile(Z, 0.999, axis=0)
         oor = self._out_of_range(Z)
         self.range_threshold = float(max(np.quantile(oor, self.quantile), 0.0) + 2.0)
@@ -113,15 +104,14 @@ class PulseGuardModel:
 
     @staticmethod
     def load(path: str) -> "PulseGuardModel":
-        # joblib uses pickle: only load model files produced by this project's own training step.
+        # pickle under the hood, only load our own model files
         return joblib.load(path)
 
-    # -------------------------------------------------------------- scoring
     def _out_of_range(self, Z: np.ndarray) -> np.ndarray:
         return ((Z - self.range_hi) / self.scale).max(axis=1)
 
     def anomaly_scores(self, X: pd.DataFrame) -> np.ndarray:
-        """Unsupervised score normalised so that 1.0 = alert threshold (max of the two components)."""
+        """max(iforest, range score), both scaled so 1.0 is the threshold"""
         if X.empty:
             return np.zeros(0)
         Z = _transform(X)
@@ -199,7 +189,7 @@ def _behavioural(entity: str, r: pd.Series, fs: FeatureSet) -> list[tuple[str, s
             "mean_label_length": round(float(d["label_len"]), 1), "mean_label_entropy": round(float(d["entropy"]), 2)},
             min(1.0, r["dns_max_subdomains"] / 100)))
     n = fs.new_dst.loc[entity] if entity in fs.new_dst.index else None
-    if n is not None and n["bytes_out"] >= 20e6 and n["large_flows"] >= 3:  # sustained, not a one-off upload
+    if n is not None and n["bytes_out"] >= 20e6 and n["large_flows"] >= 3:  # repeated uploads, not one big file
         out.append(("T1567", "egress_analytic", {
             "destination": n["dst_ip"], "bytes_to_destination": int(n["bytes_out"]),
             "large_uploads": int(n["large_flows"]),

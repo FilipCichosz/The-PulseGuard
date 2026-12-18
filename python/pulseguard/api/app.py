@@ -65,7 +65,7 @@ def _decode(a: dict) -> dict:
 
 
 def _truth(a: dict) -> list[str]:
-    """Simulator ground truth for the alert's entity/window (evaluation display only)."""
+    """Ground truth labels for the alert window (demo only)."""
     if a["alert_id"] in _truth_cache:
         return _truth_cache[a["alert_id"]]
     rows = ch().query(
@@ -119,7 +119,7 @@ def alert(alert_id: str):
 def triage_alert(alert_id: str):
     a = alert(alert_id)
     history = a.pop("history")
-    a.pop("ground_truth", None)  # never show the simulator's answer key to the assistant
+    a.pop("ground_truth", None)  # triage shouldn't see ground truth
     return triage(a, history)
 
 
@@ -144,22 +144,21 @@ def stats():
 
 @app.get("/api/scoreboard")
 def scoreboard(minutes: int = Query(30, ge=5, le=240)):
-    """Injected attacks (simulator ground truth) vs. what the detector actually alerted on."""
+    """Injected attacks and whether something alerted on them."""
     attacks = _rows("""
         SELECT attack_id, any(label) AS scenario, toString(any(src_ip)) AS entity,
                toUnixTimestamp64Milli(min(ts))/1000 AS start, toUnixTimestamp64Milli(max(ts))/1000 AS last_seen,
                count() AS events
         FROM events WHERE attack_id != '' AND ts >= now() - toIntervalMinute(%(m)s)
         GROUP BY attack_id ORDER BY start DESC""", m=minutes)
-    alerts_ = _rows(f"""{ALERT_SQL} WHERE created_at >= now() - toIntervalMinute(%(m)s)""", m=minutes + 15)
-    benign_fp = 0
+    recent = _rows(f"{ALERT_SQL} WHERE created_at >= now() - toIntervalMinute(%(m)s)", m=minutes + 15)
     attack_entities = {a["entity"] for a in attacks}
     for a in attacks:
-        hits = [x for x in alerts_ if x["entity"] == a["entity"] and x["window_end"] >= a["start"]
+        hits = [x for x in recent if x["entity"] == a["entity"] and x["window_end"] >= a["start"]
                 and x["window_start"] <= a["last_seen"] + 60]
         a["detected"] = bool(hits)
         a["techniques"] = sorted({x["technique_id"] for x in hits})
         a["time_to_detect_s"] = round(min(x["created_at"] for x in hits) - a["start"], 1) if hits else None
-    benign_fp = sum(1 for x in alerts_ if x["entity"] not in attack_entities)
+    benign_fp = sum(1 for x in recent if x["entity"] not in attack_entities)
     return {"attacks": attacks, "detected": sum(a["detected"] for a in attacks), "total": len(attacks),
             "alerts_on_benign_entities": benign_fp}

@@ -47,7 +47,7 @@ spec:
             capabilities: { drop: [ALL] }
           volumeMounts:
             - { name: data, mountPath: /var/lib/redpanda/data }
-            - { name: config, mountPath: /etc/redpanda }   # rpk writes the generated node config here
+            - { name: config, mountPath: /etc/redpanda }  # rpk writes its config here
             - { name: tmp, mountPath: /tmp }
       volumes:
         - { name: config, emptyDir: {} }

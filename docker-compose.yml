@@ -20,7 +20,7 @@ services:
     ports: ["127.0.0.1:19092:19092"]
     volumes: [redpanda:/var/lib/redpanda/data]
     read_only: true
-    tmpfs: ["/etc/redpanda:uid=101,gid=101,mode=0755", /tmp]   # rpk writes the generated node config here
+    tmpfs: ["/etc/redpanda:uid=101,gid=101,mode=0755", /tmp]  # rpk writes its config here
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     healthcheck:

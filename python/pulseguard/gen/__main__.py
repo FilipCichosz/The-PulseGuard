@@ -20,7 +20,7 @@ _stop = False
 
 
 def _producer(bootstrap: str):
-    from confluent_kafka import Producer  # imported lazily so offline tools don't need librdkafka
+    from confluent_kafka import Producer  # lazy, eval/tests don't need librdkafka
 
     return Producer({
         "bootstrap.servers": bootstrap,
@@ -48,7 +48,7 @@ def run_live(args) -> None:
     prod = _producer(args.bootstrap or cfg.kafka_bootstrap)
     now = time.time()
     sim = Simulator(World(n_hosts=args.hosts), traffic_seed=args.seed, start=now,
-                    run_id=os.urandom(2).hex())  # unique attack ids across restarts
+                    run_id=os.urandom(2).hex())  # attack ids stay unique after a restart
     rng = sim.rng
     scenarios = [args.scenario] if args.scenario else list(SCENARIOS)
     next_attack = now + args.warmup
@@ -68,15 +68,14 @@ def run_live(args) -> None:
             log.info("injected %s (%s) from %s until +%.0fs", atk.attack_id, intensity, atk.src, atk.duration)
             k += 1
             next_attack = t + args.every
-        # Sessions can schedule follow-up flows a few seconds ahead; hold them until their time comes
-        # so no event is ever published with a future timestamp.
+        # hold back flows that are scheduled a few seconds ahead
         pending.extend(sim.step(t, t_next))
         pending.sort(key=lambda e: e["ts"])
         cut = next((i for i, e in enumerate(pending) if e["ts"] >= t_next), len(pending))
         events, pending = pending[:cut], pending[cut:]
         t = t_next
         sleep = t - time.time()
-        if sleep > 0:  # publish a slice only once its whole time range is in the past
+        if sleep > 0:
             time.sleep(sleep)
         _send(prod, args.topic, events)
         sent += len(events)
@@ -89,8 +88,7 @@ def run_live(args) -> None:
 def run_bench(args) -> None:
     cfg = settings()
     prod = _producer(args.bootstrap or cfg.kafka_bootstrap)
-    # Replay a slice of *yesterday*: timestamps stay valid for the enricher but sit outside the live
-    # detector's 5-minute window, so a benchmark never pollutes the running demo.
+    # yesterday's timestamps, so bench data doesn't show up in the live detector window
     t = time.time() - 86400
     sim = Simulator(World(n_hosts=args.hosts), traffic_seed=args.seed, start=t)
     log.info("pre-generating ~%d events...", args.events)

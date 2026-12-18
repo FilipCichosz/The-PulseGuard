@@ -1,4 +1,4 @@
-# Single replica by design: it scores a global time window. Shard by entity hash to scale out.
+# one replica, it scores the whole window
 apiVersion: apps/v1
 kind: Deployment
 metadata: { name: detector }

@@ -1,10 +1,8 @@
-"""Offline evaluation: static SIEM rules vs Isolation Forest vs PulseGuard hybrid.
+"""Compare static rules, unsupervised and hybrid detection on simulated attacks.
 
-    python -m pulseguard.eval --out ../docs/evaluation.md
+Run: python -m pulseguard.eval --out ../docs/evaluation.md
 
-Unit of evaluation = (entity, 5-minute window). A window is "malicious" if the entity emitted any
-attack-labelled event in it. Attack-level recall counts an attack as caught if *any* of its windows
-alerted on the attacking entity.
+Scoring is per (entity, 5 min window). An attack counts as caught if any of its windows alerted.
 """
 from __future__ import annotations
 
@@ -36,7 +34,7 @@ def build_test(hours: float, reps: int, seed: int) -> tuple[pd.DataFrame, list]:
     used: set[str] = set()
     for i, (sc, it) in enumerate(plan):
         start = TEST_START + 300 + i * span / len(plan) + float(rng.uniform(0, 60))
-        while True:  # one attack per compromised host so ground truth stays unambiguous
+        while True:  # one attack per host keeps the labels clean
             host = sim.world.hosts[int(rng.integers(len(sim.world.hosts)))]
             if host not in used:
                 break
@@ -100,14 +98,14 @@ def report(res: dict, train_info: str) -> str:
          "## Window-level metrics", "",
          "| Detector | Precision | Recall | F1 | False positives / hour | Attacks caught | Median time-to-detect |",
          "| --- | ---: | ---: | ---: | ---: | ---: | ---: |"]
-    names = {"static_rules": "Static SIEM thresholds", "unsupervised": "Unsupervised only (IForest + range)", "hybrid": "**PulseGuard hybrid**"}
+    names = {"static_rules": "Static SIEM thresholds", "unsupervised": "Unsupervised only (IForest + range)", "hybrid": "Hybrid"}
     for m in MODES:
         r = res["modes"][m]
-        ttd = f"{r['median_time_to_detect_s'] / 60:.1f} min" if r["median_time_to_detect_s"] is not None else "–"
+        ttd = f"{r['median_time_to_detect_s'] / 60:.1f} min" if r["median_time_to_detect_s"] is not None else "-"
         L.append(f"| {names[m]} | {r['precision']:.2f} | {r['recall']:.2f} | {r['f1']:.2f} | {r['fp_per_hour']:.1f} | "
                  f"{r['attacks_caught']}/{r['attacks_total']} | {ttd} |")
     L += ["", "## Attack-level detection by scenario", "",
-          "| Scenario | Intensity | " + " | ".join(names[m].strip("*") for m in MODES) + " |",
+          "| Scenario | Intensity | " + " | ".join(names[m] for m in MODES) + " |",
           "| --- | --- | " + " | ".join("---:" for _ in MODES) + " |"]
     keys = sorted(res["modes"]["hybrid"]["per_attack"])
     for k in keys:
@@ -119,15 +117,15 @@ def report(res: dict, train_info: str) -> str:
     L += ["", "## Alerts by technique (hybrid)", "", "| Technique | Alerts |", "| --- | ---: |"]
     for tid, n in sorted(res["modes"]["hybrid"]["techniques"].items()):
         L.append(f"| {tid} | {n} |")
-    L += ["", "## How to read this", "",
-          "* The generator and the analytics were written by the same author, so absolute numbers are optimistic; "
-          "the value is in the *relative* comparison and in the failure modes it exposes.",
-          "* `lateral_movement` has **no dedicated analytic on purpose** – it stands in for a novel technique. "
-          "Anything caught there was caught by the unsupervised model (labelled `ANOMALY`).",
-          "* Static thresholds catch loud attacks but miss low-and-slow variants and anything with no volume signature "
+    L += ["", "## Notes", "",
+          "* I wrote both the traffic generator and the detection rules, so the absolute numbers are optimistic. "
+          "The comparison between the three approaches is the useful part.",
+          "* There is no rule for `lateral_movement`. It stands in for an unknown technique, so anything caught "
+          "there comes from the unsupervised model (`ANOMALY`).",
+          "* Static thresholds catch the loud attacks but miss the slow ones and anything without a volume spike "
           "(beaconing, lateral movement).",
-          "* The unsupervised model alone finds many attacks but cannot say *what* happened and pays for it in false positives "
-          "(e.g. the backup server's large uploads, rare-but-benign destinations).",
+          "* The unsupervised model finds a lot on its own but can't tell you what happened, and it has more false "
+          "positives (backup server uploads, rare but normal sites).",
           ""]
     return "\n".join(L)
 

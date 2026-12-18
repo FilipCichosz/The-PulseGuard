@@ -1,10 +1,9 @@
 # syntax=docker/dockerfile:1
-# One multi-stage file, one image per service (build with --target generator|detector|api).
-# Build context: repository root.
+# build from the repo root with --target generator, detector or api
 FROM python:3.12-slim AS base
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /app
-# Pick up Debian security fixes newer than the base image (Trivy flagged glibc/openssl/zstd otherwise).
+# security updates for the base image
 RUN apt-get update && apt-get upgrade -y --no-install-recommends && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system --gid 10001 app && useradd --system --uid 10001 --gid app --no-create-home app
 COPY python/requirements.txt .
@@ -12,7 +11,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY python/pulseguard ./pulseguard
 COPY data ./data
 
-# Train the baseline model at build time on deterministic synthetic traffic (no data leaves the machine).
+# train the model during the build
 FROM base AS trainer
 RUN python -m pulseguard.detect.train --hours 2 --out /app/models/pulseguard_model.joblib
 

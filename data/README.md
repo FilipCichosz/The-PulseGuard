@@ -1,7 +1,7 @@
-# Reference data (synthetic)
+# Reference data
 
-Everything here is **made up** and uses only IETF-reserved address space so the demo never
-points at real organisations:
+All of this is made up and only uses reserved address ranges, so nothing points at real
+organisations:
 
 | Range | Reserved for | Used in PulseGuard as |
 | --- | --- | --- |
@@ -11,10 +11,10 @@ points at real organisations:
 | `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` | RFC 5737 documentation | Attacker infrastructure |
 
 ASNs are from the private/documentation ranges (RFC 5398 / RFC 6996), country codes are ISO
-user-assigned codes (`XA`–`XF`, `ZZ`), and domains end in `.example` / `.test` (RFC 2606).
+user-assigned codes (`XA` to `XF`, `ZZ`), and domains end in `.example` / `.test` (RFC 2606).
 
-* `geoip.csv` – CIDR → country/ASN table loaded by the C# enricher (stand-in for MaxMind GeoLite).
-* `threat_intel.csv` – indicator feed. It deliberately covers only **part** of the attacker
-  infrastructure, so you can see that threat intel alone misses things the behavioural models catch.
-* `noise_filters.json` – events the enricher drops before they reach storage/ML.
-* `mitre_kb.json` – small local ATT&CK excerpt (written for this project) used by the triage assistant.
+* `geoip.csv`: CIDR to country/ASN table for the enricher (instead of MaxMind GeoLite).
+* `threat_intel.csv`: indicator list. It only covers part of the attacker infrastructure, to show
+  that threat intel alone misses things the detector catches.
+* `noise_filters.json`: events the enricher drops (training uses the same file).
+* `mitre_kb.json`: short ATT&CK notes and the allowed response actions for LLM triage.

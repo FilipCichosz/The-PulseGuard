@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Build context: repository root (needs ./data for reference files).
+# build from the repo root (needs ./data)
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 COPY enricher/src/PulseGuard.Enricher/PulseGuard.Enricher.csproj enricher/src/PulseGuard.Enricher/
@@ -7,7 +7,7 @@ RUN dotnet restore enricher/src/PulseGuard.Enricher/PulseGuard.Enricher.csproj
 COPY enricher/src/ enricher/src/
 RUN dotnet publish enricher/src/PulseGuard.Enricher/PulseGuard.Enricher.csproj -c Release -o /out --no-restore
 
-# Chiseled (distroless-style) runtime: no shell, no package manager, runs as non-root by default.
+# chiseled runtime image: no shell, non-root
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled
 WORKDIR /app
 COPY --from=build /out ./

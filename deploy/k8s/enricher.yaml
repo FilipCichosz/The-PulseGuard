@@ -29,7 +29,7 @@ spec:
           volumeMounts: [{ name: tmp, mountPath: /tmp }]
       volumes: [{ name: tmp, emptyDir: {} }]
 ---
-# Scale on CPU up to the partition count of raw-events (6): extra consumers would sit idle.
+# max 6 = partitions of raw-events
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata: { name: enricher }

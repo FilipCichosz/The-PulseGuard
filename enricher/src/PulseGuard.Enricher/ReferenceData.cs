@@ -5,7 +5,7 @@ namespace PulseGuard.Enricher;
 
 public sealed record GeoInfo(string Country, uint Asn, string AsOrg);
 
-/// <summary>CIDR → country/ASN lookup (stand-in for a MaxMind GeoLite2/ASN database).</summary>
+// CIDR -> country/ASN lookup from a small CSV (instead of MaxMind for the demo).
 public sealed class IpRangeTable
 {
     private readonly (uint Start, uint End, int Prefix, GeoInfo Info)[] _ranges;
@@ -50,7 +50,7 @@ public sealed class IpRangeTable
 
 public sealed record TiHit(string Indicator, string Source);
 
-/// <summary>Threat-intel indicator set: exact IPv4 matches and domain suffix matches.</summary>
+// Threat intel: exact IPs and domain suffixes.
 public sealed class ThreatIntel
 {
     private readonly Dictionary<string, string> _ips = new();
@@ -73,7 +73,7 @@ public sealed class ThreatIntel
 
     public TiHit? MatchIp(string ip) => _ips.TryGetValue(ip, out var s) ? new TiHit(ip, s) : null;
 
-    /// <summary>Matches the query and every parent domain (a.b.evil.test → b.evil.test → evil.test).</summary>
+    // tries the name and then each parent domain
     public TiHit? MatchDomain(string query)
     {
         var q = query.TrimEnd('.');
@@ -90,7 +90,7 @@ public sealed class ThreatIntel
 
 public sealed record NoiseRule(string? EventType, string? DstIp, int? DstPort, string? QuerySuffix, string Reason);
 
-/// <summary>Drops known-benign high-volume events before they cost storage and ML time.</summary>
+// Drops known noisy events before they get stored.
 public sealed class NoiseFilter
 {
     private readonly NoiseRule[] _rules;

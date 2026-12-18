@@ -1,9 +1,5 @@
-"""Windowed per-entity feature engineering (the same code runs offline and in the live detector).
-
-Entity = source IP. Each window of events becomes one feature row per entity, plus a few small
-"best evidence" tables (most beacon-like destination, most tunnel-like domain, ...) that make the
-resulting alerts explainable.
-"""
+"""Per-entity (src_ip) features over a time window, plus small evidence tables used in alert text.
+Shared by training, eval and the live detector."""
 from __future__ import annotations
 
 import json
@@ -28,7 +24,7 @@ FEATURES = [
 
 ADMIN_PORTS = {22, 135, 445, 3389, 5985, 5986}
 BEACON_MIN_EVENTS = 6
-BEACON_MAX_PREVALENCE = 2  # destinations contacted by more hosts than this are not beacon candidates
+BEACON_MAX_PREVALENCE = 2  # max hosts talking to a beacon dst
 
 
 @dataclass
@@ -55,8 +51,7 @@ def _noise_rules() -> list[dict]:
 
 
 def apply_noise_filters(df: pd.DataFrame) -> pd.DataFrame:
-    """Offline mirror of the enricher's noise filter (same JSON file), so the model is trained and
-    evaluated on exactly what reaches it in production."""
+    """Same drop rules as the C# enricher (data/noise_filters.json)."""
     keep = pd.Series(True, index=df.index)
     for r in _noise_rules():
         m = pd.Series(True, index=df.index)
@@ -108,7 +103,6 @@ def compute_features(df: pd.DataFrame, known_dsts: frozenset[str] | set[str] = f
     empty = pd.DataFrame()
     beacon_best = dns_best = new_best = scan_best = peer_best = empty
 
-    # ------------------------------------------------------------------ flows
     flows = df[df["event_type"] == "flow"]
     if not flows.empty:
         g = flows.groupby("src_ip")
@@ -125,7 +119,7 @@ def compute_features(df: pd.DataFrame, known_dsts: frozenset[str] | set[str] = f
             peer_best = pd.DataFrame({"peers": pg["dst_ip"].nunique(),
                                       "admin_flows": admin.groupby("src_ip").size()}).fillna(0)
         admin_int = flows[dst_int & flows["dst_port"].isin(ADMIN_PORTS)]
-        if not admin_int.empty:  # admin ports to internal servers count too (but not the peer count)
+        if not admin_int.empty:  # admin ports to servers count here too
             put("admin_port_flows", admin_int.groupby("src_ip").size())
 
         failed = flows[flows["bytes_in"] == 0]
@@ -152,7 +146,6 @@ def compute_features(df: pd.DataFrame, known_dsts: frozenset[str] | set[str] = f
                 put("beacon_regularity", beacon_best["regularity"])
                 put("beacon_count", beacon_best["n"])
 
-    # -------------------------------------------------------------------- dns
     dns = df[df["event_type"] == "dns"]
     if not dns.empty:
         g = dns.groupby("src_ip")
@@ -176,7 +169,6 @@ def compute_features(df: pd.DataFrame, known_dsts: frozenset[str] | set[str] = f
         put("dns_top_entropy", per["entropy"])
         dns_best = per.rename(columns={"base": "base_domain"})
 
-    # ------------------------------------------------------------------- auth
     auth = df[df["event_type"] == "auth"]
     if not auth.empty:
         g = auth.groupby("src_ip")
@@ -191,10 +183,11 @@ def compute_features(df: pd.DataFrame, known_dsts: frozenset[str] | set[str] = f
 
 
 def _beacons(ext: pd.DataFrame, known_dsts) -> pd.DataFrame:
-    """Most regular periodic connection per source to a rare (low-prevalence), never-seen destination.
+    """Most periodic connection per src to a rare, unknown destination.
 
-    Requiring a new destination keeps scheduled jobs (backups, update agents) out; the trade-off is
-    that an implant already beaconing during the baseline period would be learned as normal."""
+    Unknown-only keeps backup/update jobs out, but a beacon that was already running during
+    training would be missed.
+    """
     prevalence = ext.groupby("dst_ip")["src_ip"].nunique()
     rare = ext[(ext["dst_ip"].map(prevalence) <= BEACON_MAX_PREVALENCE) & ~ext["dst_ip"].isin(known_dsts)]
     if rare.empty:
@@ -207,7 +200,7 @@ def _beacons(ext: pd.DataFrame, known_dsts) -> pd.DataFrame:
         return pd.DataFrame()
     iv = rare.groupby(key)["ts"].diff()
     stats = iv.groupby([rare[k] for k in key]).agg(["mean", "std", "count"]).reset_index()
-    stats = stats[stats["mean"] > 0.5]  # ignore sub-second bursts (normal page loads)
+    stats = stats[stats["mean"] > 0.5]  # skip sub-second bursts (page loads)
     if stats.empty:
         return pd.DataFrame()
     stats["cv"] = stats["std"] / stats["mean"]

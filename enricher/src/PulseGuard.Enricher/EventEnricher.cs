@@ -7,13 +7,13 @@ using System.Text.Json.Serialization;
 
 namespace PulseGuard.Enricher;
 
-/// <summary>Validated, normalised raw event. All string fields are length-capped and control-char free.</summary>
+// Raw event after validation and cleanup.
 public sealed record RawEvent(
     double Ts, string EventType, string SrcIp, string DstIp, int DstPort, string Proto,
     long BytesOut, long BytesIn, long DurationMs, string Query, string Qtype, string Rcode,
     string User, string AuthResult, string AuthMethod, string Label, string AttackId);
 
-/// <summary>Row written to the enriched-events topic (and from there into ClickHouse).</summary>
+// Output row (enriched-events topic, then ClickHouse).
 public sealed record EnrichedEvent
 {
     public required string Ts { get; init; }
@@ -52,7 +52,7 @@ public readonly record struct EnrichResult(Outcome Outcome, EnrichedEvent? Event
 public sealed class EventEnricher(IpRangeTable geo, ThreatIntel ti, NoiseFilter noise, TimeProvider? clock = null)
 {
     private static readonly HashSet<string> EventTypes = ["flow", "dns", "auth"];
-    private const int MaxQueryLength = 253; // RFC 1035 max domain name length
+    private const int MaxQueryLength = 253; // max DNS name length
     private const int MaxFieldLength = 64;
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
@@ -82,7 +82,7 @@ public sealed class EventEnricher(IpRangeTable geo, ThreatIntel ti, NoiseFilter 
         var srcGeo = geo.Lookup(IpRangeTable.ToUInt(src));
         var dstGeo = geo.Lookup(IpRangeTable.ToUInt(dst));
 
-        // Threat intel: destination for outbound, source for inbound (e.g. brute force), DNS query names.
+        // check dst, then src (inbound brute force), then the dns name
         var hit = ti.MatchIp(raw.DstIp) ?? ti.MatchIp(raw.SrcIp)
                   ?? (raw.EventType == "dns" && raw.Query.Length > 0 ? ti.MatchDomain(raw.Query) : null);
 
@@ -160,7 +160,7 @@ public sealed class EventEnricher(IpRangeTable geo, ThreatIntel ti, NoiseFilter 
 
     private static long NonNeg(JsonElement r, string name) => Math.Max(0, (long)Num(r, name));
 
-    /// <summary>Reads a string field, strips control characters (log/terminal/prompt injection hygiene) and caps length.</summary>
+    // string field without control chars, cut to max length
     internal static string Str(JsonElement r, string name, int max)
     {
         if (!r.TryGetProperty(name, out var v) || v.ValueKind != JsonValueKind.String) return "";

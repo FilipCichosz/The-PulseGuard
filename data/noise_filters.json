@@ -1,5 +1,5 @@
 {
-  "_comment": "Events matching any rule are dropped by the enricher before storage/ML (known-benign, high-volume noise).",
+  "_comment": "Known noisy events, dropped by the enricher and by training.",
   "drop": [
     { "event_type": "flow", "dst_ip": "10.1.0.10", "dst_port": 8086, "reason": "metrics-agent heartbeat" },
     { "event_type": "dns", "query_suffix": ".corp.internal", "reason": "internal service discovery" }

@@ -25,7 +25,7 @@ def test_simulator_is_deterministic():
     a = simulate(Simulator(World(), traffic_seed=5, start=T0), T0, 60)
     b = simulate(Simulator(World(), traffic_seed=5, start=T0), T0, 60)
     pd.testing.assert_frame_equal(a, b)
-    assert set(a["event_type"]) == {"flow", "dns", "auth"} or set(a["event_type"]) >= {"flow", "dns"}
+    assert {"flow", "dns"} <= set(a["event_type"])
     assert (a["label"] == "benign").all()
 
 

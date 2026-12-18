@@ -1,6 +1,6 @@
-"""Train the Isolation Forest baseline on attack-free synthetic traffic.
+"""Train the model on clean simulated traffic.
 
-    python -m pulseguard.detect.train --hours 2 --out models/pulseguard_model.joblib
+Run: python -m pulseguard.detect.train --hours 2 --out models/pulseguard_model.joblib
 """
 from __future__ import annotations
 
@@ -47,9 +47,8 @@ def train(hours: float = 2.0, window: int = 300, world_seed: int = 1337, traffic
         f = d[d["event_type"] == "flow"]
         return set(f.loc[~f["dst_ip"].str.startswith("10."), "dst_ip"].unique())
 
-    # "New destination" features must be non-trivial during training too, otherwise every unseen
-    # long-tail site at detection time looks out-of-range. Learn the known set on the first 40% of
-    # the baseline, compute features on the remaining 60%, then keep the full set for detection.
+    # build the known-destination set from the first 40% only, otherwise the new_dst
+    # features are always 0 in training and every unknown site looks anomalous later
     cut = TRAIN_START + 0.4 * hours * 3600
     X = feature_matrix(df[df["ts"] >= cut], window, frozenset(ext_dsts(df[df["ts"] < cut])))
     known = ext_dsts(df)

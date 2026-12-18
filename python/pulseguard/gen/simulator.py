@@ -1,15 +1,7 @@
-"""Deterministic synthetic telemetry engine: a small enterprise's baseline traffic plus labelled attacks.
+"""Simulated company network traffic (flow, dns, auth events) with labelled attacks.
 
-Three event types share one flat schema (see ``RAW_FIELDS``):
-
-* ``flow`` – NetFlow/VPC-flow style connection summaries
-* ``dns``  – resolver query logs
-* ``auth`` – SSH / VPN authentication events
-
-The *world* (hosts, users, popular destinations, domains) is derived from ``world_seed`` so the
-model trained offline and the live demo see the same enterprise. The *traffic* is driven by a
-separate seed. Every event carries a ground-truth ``label`` ("benign" or the attack scenario)
-and ``attack_id`` which detectors never read; they exist only for evaluation.
+The network layout comes from world_seed and the traffic from traffic_seed, so the trained
+model and the live demo see the same hosts. label/attack_id are only used for evaluation.
 """
 from __future__ import annotations
 
@@ -47,7 +39,7 @@ def _ip_in(net: str, rng: np.random.Generator) -> str:
 
 @dataclass
 class World:
-    """The static enterprise: who exists and what "normal" destinations look like."""
+    """Hosts, users, popular destinations and domains."""
 
     seed: int = 1337
     n_hosts: int = 200
@@ -80,7 +72,7 @@ class World:
 
 @dataclass
 class Attack:
-    """Base class for an injected attack. Subclasses implement ``_emit``."""
+    """Base attack, subclasses implement _interval and _emit."""
 
     scenario: str
     attack_id: str
@@ -111,10 +103,10 @@ class Attack:
         base.update(kw, label=self.scenario, attack_id=self.attack_id)
         return base
 
-    def _interval(self, rng: np.random.Generator) -> float:  # pragma: no cover - abstract
+    def _interval(self, rng: np.random.Generator) -> float:
         raise NotImplementedError
 
-    def _emit(self, ts: float, rng: np.random.Generator) -> list[dict]:  # pragma: no cover
+    def _emit(self, ts: float, rng: np.random.Generator) -> list[dict]:
         raise NotImplementedError
 
 
@@ -132,7 +124,7 @@ class PortScan(Attack):
     def _emit(self, ts, rng):
         if self.intensity == "loud":
             dst, port = self.targets[0], int(rng.integers(1, 65535))
-        else:  # slow horizontal scan of common service ports across several hosts
+        else:  # slow scan of common ports across several hosts
             dst = self.targets[int(rng.integers(len(self.targets)))]
             port = self.COMMON[int(rng.integers(len(self.COMMON)))]
         open_ = port in (22, 80, 443, 445, 3389)
@@ -210,8 +202,8 @@ class Exfil(Attack):
 
 
 class LateralMovement(Attack):
-    """Admin-protocol connections fanning out to peer workstations. No dedicated analytic covers
-    this on purpose: it is the "novel attack" only the unsupervised model can surface."""
+    """Admin protocol connections to other workstations. There's no rule for this one, so only
+    the unsupervised model can catch it."""
 
     def __init__(self, *a, peers: list[str], **kw):
         super().__init__(*a, **kw)
@@ -238,7 +230,7 @@ def _blank(ts: float, event_type: str, src: str, dst: str) -> dict:
 
 
 class Simulator:
-    """Generates events for consecutive time slices ``[t0, t1)``; slices may be any length."""
+    """Generates events for consecutive [t0, t1) slices."""
 
     # per-host rates (events or sessions per second)
     WEB_SESSIONS = 0.066
@@ -262,10 +254,9 @@ class Simulator:
             self.periodic.append([start + self.rng.uniform(0, 120), 120.0, 0.10, h, "update"])
         self.periodic.append([start + 5.0, 20.0, 0.30, BACKUP_SERVER, "backup"])
 
-    # ---------------------------------------------------------------- attacks
     def inject(self, scenario: str, start: float, intensity: str = "loud", src: str | None = None,
                duration: float | None = None) -> Attack:
-        """Schedule an attack scenario; returns the Attack (its ``attack_id`` labels its events)."""
+        """Schedule an attack starting at `start`."""
         r, w = self.rng, self.world
         self._attack_seq += 1
         aid = f"{scenario}-{self.run_id}{self._attack_seq:04d}"
@@ -293,14 +284,13 @@ class Simulator:
         self.attacks.append(atk)
         return atk
 
-    # --------------------------------------------------------------- baseline
     def step(self, t0: float, t1: float) -> list[dict]:
         dt = t1 - t0
         r, w = self.rng, self.world
         ev: list[dict] = []
         n_hosts = len(w.hosts)
 
-        # Web browsing sessions: bursts of flows to Zipf-popular or long-tail destinations.
+        # browsing: short bursts of flows, mostly to popular sites
         for hi in np.nonzero(r.poisson(self.WEB_SESSIONS * dt, n_hosts))[0]:
             host = w.hosts[hi]
             if r.random() < 0.8:
@@ -327,7 +317,7 @@ class Simulator:
             for _ in range(n_dns[hi]):
                 e = _blank(t0 + r.uniform(0, dt), "dns", w.hosts[hi], RESOLVER)
                 if r.random() < 0.05:
-                    sub = r.bytes(5).hex()  # benign hashed CDN subdomain (short, high entropy)
+                    sub = r.bytes(5).hex()  # random cdn subdomain
                     q = f"{sub}.{w.cdn_domains[int(r.integers(3))]}"
                 elif r.random() < 0.04:
                     q = f"svc{int(r.integers(10))}.corp.internal"
@@ -341,7 +331,7 @@ class Simulator:
                          bytes_out=len(q) + 30, bytes_in=int(r.integers(60, 300)))
                 ev.append(e)
 
-        # Internal services (file share uses SMB/445, intranet 443)
+        # internal file share (445) and intranet (443)
         for rate, dst, port in ((self.FILE_SHARE, FILE_SERVER, 445), (self.INTRANET_RATE, INTRANET, 443)):
             for hi in np.nonzero(r.poisson(rate * dt, n_hosts))[0]:
                 e = _blank(t0 + r.uniform(0, dt), "flow", w.hosts[hi], dst)
@@ -349,7 +339,7 @@ class Simulator:
                          bytes_in=int(r.lognormal(10, 1.5)), duration_ms=int(r.lognormal(6, 1)))
                 ev.append(e)
 
-        # Authentication: occasional typo failures followed by a success.
+        # logins, sometimes a typo before the success
         def _auth(src: str, user: str, method: str, ts: float) -> None:
             fails = int(r.geometric(0.85)) - 1 if r.random() < 0.06 else 0
             for i in range(fails + 1):
@@ -364,7 +354,7 @@ class Simulator:
             if r.random() < self.VPN_AUTH_RATE * dt:
                 _auth(ip, user, "vpn", t0 + r.uniform(0, dt))
 
-        # Periodic benign jobs (these defeat naive "regular interval = beacon" rules).
+        # periodic jobs, a naive beacon rule would flag these
         for job in self.periodic:
             while job[0] < t1:
                 ts, period, jit, src, kind = job

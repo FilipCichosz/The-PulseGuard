@@ -1,4 +1,4 @@
-# Default-deny ingress; only the flows the pipeline needs are allowed.
+# deny all ingress, then allow what each service needs
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: { name: default-deny-ingress }
